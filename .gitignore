@@ -11,6 +11,8 @@ node_modules
 dist
 dist-ssr
 *.local
+*.sqlite3
+*.db
 __pycache__/
 *.py[cod]
 .env
