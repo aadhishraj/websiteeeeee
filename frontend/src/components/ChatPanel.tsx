@@ -74,10 +74,10 @@ function ChatPanel({
                 Find warranty claim
               </button>
               <button
-                onClick={() => void onSendMessage('Why did payment IF-DEMO-1001 fail?')}
+                onClick={() => void onSendMessage('Why did paymen fail?')}
                 className="rounded-full border border-[#394362] bg-[#171e36] px-3 py-2 text-[10px] text-[#dce3f7] hover:border-[#7865e8]"
               >
-                Investigate demo payment
+                Investigate  payment
               </button>
             </div>
           </div>
