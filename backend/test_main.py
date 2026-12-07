@@ -3,8 +3,9 @@ import json
 import os
 import tempfile
 import unittest
+from contextlib import nullcontext
 from unittest.mock import AsyncMock, patch
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from pathlib import Path
 from time import monotonic
 
@@ -12,6 +13,7 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 from playwright.async_api import Error as PlaywrightError
 
+from backend.ai_engine import generate_gemini_json, generate_ollama_json
 from backend.browser_engine import (
     guard_browser_request,
     guard_browser_websocket,
@@ -983,10 +985,220 @@ class GeminiRequestTests(unittest.TestCase):
 
         self.assertIn("content type: text/html", raised.exception.detail)
 
-    def test_provider_timeout_is_reported_as_timeout(self):
+    def test_gemini_timeout_falls_back_to_ollama(self):
+        plan_json = json.dumps({
+            "intent": "open_warranty_page",
+            "reply": "I can open that page.",
+            "steps": [{
+                "label": "Open Support",
+                "action": "navigate",
+                "target": "Support",
+                "verification": [{
+                    "kind": "control_visible",
+                    "expected": "Warranty",
+                }],
+            }],
+            "requires_confirmation": False,
+            "clarification_question": "",
+        })
         with patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}, clear=True):
             with patch("backend.ai_engine.urllib.request.urlopen", side_effect=TimeoutError):
-                with self.assertRaises(HTTPException) as raised:
-                    call_gemini("Hi", [], {"url": "https://example.com"})
+                with patch(
+                    "backend.ai_engine.generate_ollama_json",
+                    return_value=plan_json,
+                ) as ollama:
+                    plan = call_gemini("Hi", [], {"url": "https://example.com"})
 
-        self.assertEqual(raised.exception.status_code, 504)
+        self.assertEqual(plan.intent, "open_warranty_page")
+        ollama.assert_called_once()
+
+    def test_connection_failure_retries_then_uses_ollama(self):
+        plan_json = json.dumps({
+            "intent": "answer_question",
+            "reply": "Hello.",
+            "steps": [],
+            "requires_confirmation": False,
+            "clarification_question": "",
+        })
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}, clear=True):
+            with patch(
+                "backend.ai_engine.urllib.request.urlopen",
+                side_effect=URLError("Connection refused"),
+            ) as urlopen:
+                with patch(
+                    "backend.ai_engine.generate_ollama_json",
+                    return_value=plan_json,
+                ) as ollama:
+                    with patch("backend.ai_engine.time.sleep"):
+                        plan = call_gemini(
+                            "Hi",
+                            [],
+                            {"url": "https://example.com"},
+                        )
+
+        self.assertEqual(urlopen.call_count, 2)
+        ollama.assert_called_once()
+        self.assertEqual(plan.reply, "Hello.")
+
+    def test_transient_gemini_errors_retry_then_use_ollama_plan(self):
+        plan_json = json.dumps({
+            "intent": "open_about_page",
+            "reply": "I can open the About page.",
+            "steps": [{
+                "label": "Open About",
+                "action": "navigate",
+                "target": "About us",
+                "verification": [{
+                    "kind": "title_contains",
+                    "expected": "About",
+                }],
+            }],
+            "requires_confirmation": False,
+            "clarification_question": "",
+        })
+
+        for status_code in (429, 503):
+            with self.subTest(status_code=status_code):
+                def unavailable_error():
+                    body = io.BytesIO(
+                        json.dumps({
+                            "error": {"message": "Temporarily unavailable."}
+                        }).encode("utf-8")
+                    )
+                    return HTTPError(
+                        "https://generativelanguage.googleapis.com/",
+                        status_code,
+                        "Unavailable",
+                        {},
+                        body,
+                    )
+
+                with patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}, clear=True):
+                    with patch(
+                        "backend.ai_engine.urllib.request.urlopen",
+                        side_effect=[
+                            unavailable_error(),
+                            unavailable_error(),
+                        ],
+                    ) as urlopen:
+                        with patch(
+                            "backend.ai_engine.generate_ollama_json",
+                            return_value=plan_json,
+                        ) as ollama:
+                            with patch("backend.ai_engine.time.sleep"):
+                                plan = call_gemini(
+                                    "Open About us",
+                                    [],
+                                    {"url": "https://example.com"},
+                                )
+
+                self.assertEqual(urlopen.call_count, 2)
+                ollama.assert_called_once()
+                self.assertEqual(plan.steps[0].target, "About us")
+
+    def test_missing_gemini_key_uses_ollama(self):
+        plan_json = json.dumps({
+            "intent": "answer_question",
+            "reply": "Hello.",
+            "steps": [],
+            "requires_confirmation": False,
+            "clarification_question": "",
+        })
+        with patch.dict(os.environ, {}, clear=True):
+            with patch(
+                "backend.ai_engine.urllib.request.urlopen"
+            ) as urlopen:
+                with patch(
+                    "backend.ai_engine.generate_ollama_json",
+                    return_value=plan_json,
+                ) as ollama:
+                    plan = call_gemini("Hi", [], {"url": "https://example.com"})
+
+        urlopen.assert_not_called()
+        ollama.assert_called_once()
+        self.assertEqual(plan.reply, "Hello.")
+
+    def test_reports_both_provider_failures_without_hiding_error(self):
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}, clear=True):
+            with patch(
+                "backend.ai_engine.urllib.request.urlopen",
+                side_effect=HTTPError(
+                    "https://generativelanguage.googleapis.com/",
+                    503,
+                    "Unavailable",
+                    {},
+                    io.BytesIO(b'{"error":{"message":"Try again later."}}'),
+                ),
+            ):
+                with patch(
+                    "backend.ai_engine.generate_ollama_json",
+                    side_effect=HTTPException(
+                        status_code=503,
+                        detail="Could not connect to Ollama.",
+                    ),
+                ):
+                    with patch("backend.ai_engine.time.sleep"):
+                        with self.assertRaises(HTTPException) as raised:
+                            generate_gemini_json(
+                                "instructions",
+                                [],
+                                {"type": "object"},
+                            )
+
+        self.assertEqual(raised.exception.status_code, 503)
+        self.assertIn("Gemini returned HTTP 503", raised.exception.detail)
+        self.assertIn("Could not connect to Ollama", raised.exception.detail)
+
+    def test_ollama_request_uses_chat_history_and_structured_schema(self):
+        class FakeResponse:
+            headers = {"Content-Type": "application/json"}
+
+            def read(self):
+                return json.dumps({
+                    "message": {"content": '{"result":"ok"}'}
+                }).encode("utf-8")
+
+        schema = {
+            "type": "OBJECT",
+            "properties": {"result": {"type": "STRING"}},
+            "required": ["result"],
+        }
+        contents = [
+            {"role": "model", "parts": [{"text": "Earlier answer."}]},
+            {"role": "user", "parts": [{"text": "Continue."}]},
+        ]
+        with patch("backend.ai_engine.OLLAMA_BASE_URL", "http://127.0.0.1:11434"):
+            with patch("backend.ai_engine.OLLAMA_MODEL", "test-model"):
+                with patch(
+                    "backend.ai_engine.urllib.request.urlopen",
+                    return_value=nullcontext(FakeResponse()),
+                ) as urlopen:
+                    result = generate_ollama_json(
+                        "System instructions.",
+                        contents,
+                        schema,
+                        timeout_seconds=4,
+                    )
+
+        request = urlopen.call_args.args[0]
+        payload = json.loads(request.data.decode("utf-8"))
+        self.assertEqual(request.full_url, "http://127.0.0.1:11434/api/chat")
+        self.assertEqual(urlopen.call_args.kwargs["timeout"], 4)
+        self.assertEqual(payload["model"], "test-model")
+        self.assertEqual(
+            payload["format"],
+            {
+                "type": "object",
+                "properties": {"result": {"type": "string"}},
+                "required": ["result"],
+            },
+        )
+        self.assertEqual(
+            payload["messages"],
+            [
+                {"role": "system", "content": "System instructions."},
+                {"role": "assistant", "content": "Earlier answer."},
+                {"role": "user", "content": "Continue."},
+            ],
+        )
+        self.assertEqual(result, '{"result":"ok"}')

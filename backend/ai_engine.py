@@ -1,17 +1,29 @@
 import asyncio
 import json
+import logging
 import os
 import re
+import time
 import urllib.request
 from decimal import Decimal, InvalidOperation
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from fastapi import HTTPException
 from pydantic import ValidationError
 
 from . import browser_engine
+from .config import (
+    AI_PROVIDER_MAX_RETRIES,
+    AI_PROVIDER_MAX_RETRY_DELAY_SECONDS,
+    AI_PROVIDER_RETRY_DELAY_SECONDS,
+    OLLAMA_BASE_URL,
+    OLLAMA_MODEL,
+)
 from .schemas import AIPlan, ChatTurn, ProductExtraction, ProductFact
+
+LOGGER = logging.getLogger(__name__)
+RETRYABLE_PROVIDER_STATUS_CODES = {408, 425, 429}
 
 GEMINI_PLAN_SCHEMA = {
     "type": "OBJECT",
@@ -108,88 +120,259 @@ PRODUCT_EXTRACTION_SCHEMA = {
 }
 
 
+class AIProviderUnavailableError(Exception):
+    pass
+
+
+def _retry_delay(attempt: int, headers) -> float:
+    retry_after = headers.get("Retry-After") if headers is not None else None
+    if retry_after is not None:
+        try:
+            return min(
+                max(float(retry_after), 0.0),
+                AI_PROVIDER_MAX_RETRY_DELAY_SECONDS,
+            )
+        except ValueError:
+            pass
+    return min(
+        AI_PROVIDER_RETRY_DELAY_SECONDS * (2**attempt),
+        AI_PROVIDER_MAX_RETRY_DELAY_SECONDS,
+    )
+
+
+def _http_error_message(error: HTTPError) -> str:
+    try:
+        payload = json.loads(error.read(4096).decode("utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return ""
+    detail = payload.get("error", "") if isinstance(payload, dict) else ""
+    if isinstance(detail, dict):
+        detail = detail.get("message", "")
+    return detail[:300] if isinstance(detail, str) else ""
+
+
+def _ollama_response_schema(value):
+    schema_types = {
+        "ARRAY": "array",
+        "BOOLEAN": "boolean",
+        "INTEGER": "integer",
+        "NUMBER": "number",
+        "OBJECT": "object",
+        "STRING": "string",
+    }
+    if isinstance(value, dict):
+        return {
+            key: (
+                schema_types.get(item, item)
+                if key == "type" and isinstance(item, str)
+                else _ollama_response_schema(item)
+            )
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [_ollama_response_schema(item) for item in value]
+    return value
+
+
+def _post_provider_json(
+    request: urllib.request.Request,
+    provider: str,
+    timeout_seconds: float,
+) -> tuple[bytes, str]:
+    for attempt in range(AI_PROVIDER_MAX_RETRIES + 1):
+        try:
+            with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
+                return (
+                    response.read(),
+                    response.headers.get("Content-Type", "unknown")[:100],
+                )
+        except HTTPError as exc:
+            message = _http_error_message(exc)
+            diagnostic = f"{provider} returned HTTP {exc.code}."
+            if message:
+                diagnostic += f" {message}"
+            if (
+                exc.code not in RETRYABLE_PROVIDER_STATUS_CODES
+                and not 500 <= exc.code < 600
+            ):
+                if provider == "Gemini":
+                    diagnostic += " Check GEMINI_API_KEY and GEMINI_MODEL."
+                raise HTTPException(status_code=502, detail=diagnostic) from exc
+            if attempt >= AI_PROVIDER_MAX_RETRIES:
+                raise AIProviderUnavailableError(diagnostic) from exc
+            time.sleep(_retry_delay(attempt, exc.headers))
+        except URLError as exc:
+            reason = exc.reason
+            if isinstance(reason, TimeoutError):
+                raise AIProviderUnavailableError(
+                    f"{provider} request timed out after {timeout_seconds:g} seconds."
+                ) from exc
+            if attempt >= AI_PROVIDER_MAX_RETRIES:
+                raise AIProviderUnavailableError(
+                    f"Could not connect to {provider}."
+                ) from exc
+            time.sleep(_retry_delay(attempt, None))
+        except TimeoutError as exc:
+            raise AIProviderUnavailableError(
+                f"{provider} request timed out after {timeout_seconds:g} seconds."
+            ) from exc
+        except OSError as exc:
+            if attempt >= AI_PROVIDER_MAX_RETRIES:
+                raise AIProviderUnavailableError(
+                    f"Could not connect to {provider}."
+                ) from exc
+            time.sleep(_retry_delay(attempt, None))
+
+    raise AIProviderUnavailableError(f"{provider} is unavailable.")
+
+
+def _decode_provider_json(
+    response_body: bytes,
+    content_type: str,
+    provider: str,
+) -> dict:
+    try:
+        result = json.loads(response_body.decode("utf-8"))
+    except UnicodeDecodeError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"{provider} response was not valid UTF-8.",
+        ) from exc
+    except json.JSONDecodeError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=(
+                f"{provider} returned invalid JSON (content type: {content_type}). "
+                "Check network/proxy settings."
+            ),
+        ) from exc
+    if not isinstance(result, dict):
+        raise HTTPException(status_code=502, detail=f"{provider} returned an unreadable response.")
+    return result
+
+
 def generate_gemini_json(
     instructions: str,
     contents: list[dict],
     response_schema: dict,
     timeout_seconds: float = 60,
 ) -> str:
-    api_key = os.getenv("GEMINI_API_KEY")
-    if not api_key:
+    try:
+        api_key = os.getenv("GEMINI_API_KEY")
+        if not api_key:
+            raise AIProviderUnavailableError("Gemini is not configured.")
+
+        model = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+        endpoint = (
+            "https://generativelanguage.googleapis.com/v1beta/models/"
+            f"{quote(model, safe='')}:generateContent"
+        )
+        payload = {
+            "systemInstruction": {"parts": [{"text": instructions}]},
+            "contents": contents,
+            "generationConfig": {
+                "temperature": 0.1,
+                "responseMimeType": "application/json",
+                "responseSchema": response_schema,
+            },
+        }
+        request = urllib.request.Request(
+            endpoint,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
+            method="POST",
+        )
+        response_body, content_type = _post_provider_json(
+            request, "Gemini", timeout_seconds
+        )
+        result = _decode_provider_json(response_body, content_type, "Gemini")
+        try:
+            return "".join(
+                part["text"]
+                for part in result["candidates"][0]["content"]["parts"]
+                if "text" in part
+            )
+        except (KeyError, IndexError, TypeError, ValueError) as exc:
+            raise HTTPException(
+                status_code=502,
+                detail="Gemini returned an unreadable response.",
+            ) from exc
+    except AIProviderUnavailableError as gemini_error:
+        LOGGER.warning(
+            "Gemini unavailable (%s); falling back to Ollama model %s.",
+            gemini_error,
+            OLLAMA_MODEL,
+        )
+        try:
+            return generate_ollama_json(
+                instructions,
+                contents,
+                response_schema,
+                timeout_seconds=timeout_seconds,
+            )
+        except (AIProviderUnavailableError, HTTPException) as ollama_error:
+            detail = (
+                f"Gemini is unavailable: {gemini_error} "
+                f"Ollama fallback failed: {ollama_error.detail}"
+                if isinstance(ollama_error, HTTPException)
+                else f"Gemini is unavailable: {gemini_error} Ollama fallback failed: {ollama_error}"
+            )
+            raise HTTPException(status_code=503, detail=detail) from ollama_error
+
+
+def generate_ollama_json(
+    instructions: str,
+    contents: list[dict],
+    response_schema: dict,
+    timeout_seconds: float = 60,
+) -> str:
+    base_url = OLLAMA_BASE_URL.strip().rstrip("/")
+    parsed_base_url = urlsplit(base_url)
+    if parsed_base_url.scheme not in {"http", "https"} or not parsed_base_url.netloc:
         raise HTTPException(
             status_code=503,
-            detail="Gemini is not configured. Set GEMINI_API_KEY in the backend environment.",
+            detail="OLLAMA_BASE_URL must be an absolute HTTP or HTTPS URL.",
         )
+    if not OLLAMA_MODEL.strip():
+        raise HTTPException(status_code=503, detail="OLLAMA_MODEL must not be empty.")
 
-    model = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
-    endpoint = (
-        "https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{quote(model, safe='')}:generateContent"
-    )
+    messages = [{"role": "system", "content": instructions}]
+    for item in contents:
+        role = "assistant" if item.get("role") == "model" else item.get("role", "user")
+        text = "".join(
+            part["text"]
+            for part in item.get("parts", [])
+            if isinstance(part, dict) and isinstance(part.get("text"), str)
+        )
+        messages.append({"role": role, "content": text})
+
     payload = {
-        "systemInstruction": {"parts": [{"text": instructions}]},
-        "contents": contents,
-        "generationConfig": {
-            "temperature": 0.1,
-            "responseMimeType": "application/json",
-            "responseSchema": response_schema,
-        },
+        "model": OLLAMA_MODEL,
+        "messages": messages,
+        "stream": False,
+        "format": _ollama_response_schema(response_schema),
+        "options": {"temperature": 0.1},
     }
     request = urllib.request.Request(
-        endpoint,
+        f"{base_url}/api/chat",
         data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
+        headers={"Content-Type": "application/json"},
         method="POST",
     )
-
+    response_body, content_type = _post_provider_json(
+        request, "Ollama", timeout_seconds
+    )
+    result = _decode_provider_json(response_body, content_type, "Ollama")
     try:
-        with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
-            response_body = response.read()
-            content_type = response.headers.get("Content-Type", "unknown")[:100]
-    except HTTPError as exc:
-        try:
-            error = json.loads(exc.read(4096).decode("utf-8")).get("error", {})
-            message = error.get("message", "")
-        except (json.JSONDecodeError, UnicodeDecodeError):
-            message = ""
-        diagnostic = f"Gemini returned HTTP {exc.code}."
-        if message:
-            diagnostic += f" {message[:300]}"
+        text = result["message"]["content"]
+    except (KeyError, TypeError) as exc:
         raise HTTPException(
             status_code=502,
-            detail=f"{diagnostic} Check GEMINI_API_KEY and GEMINI_MODEL.",
+            detail="Ollama returned an unreadable response.",
         ) from exc
-    except URLError as exc:
-        if isinstance(exc.reason, TimeoutError):
-            raise HTTPException(
-                status_code=504,
-                detail=f"Gemini request timed out after {timeout_seconds:g} seconds.",
-            ) from exc
-        raise HTTPException(status_code=502, detail="Could not connect to the Gemini API.") from exc
-    except TimeoutError as exc:
-        raise HTTPException(
-            status_code=504,
-            detail=f"Gemini request timed out after {timeout_seconds:g} seconds.",
-        ) from exc
-
-    try:
-        result = json.loads(response_body.decode("utf-8"))
-    except UnicodeDecodeError as exc:
-        raise HTTPException(status_code=502, detail="Gemini response was not valid UTF-8.") from exc
-    except json.JSONDecodeError as exc:
-        raise HTTPException(
-            status_code=502,
-            detail=f"Gemini returned invalid JSON (content type: {content_type}). Check network/proxy settings.",
-        ) from exc
-
-    try:
-        return "".join(
-            part["text"]
-            for part in result["candidates"][0]["content"]["parts"]
-            if "text" in part
-        )
-    except (KeyError, IndexError, TypeError, ValueError) as exc:
-        raise HTTPException(status_code=502, detail="Gemini returned an unreadable response.") from exc
+    if not isinstance(text, str) or not text.strip():
+        raise HTTPException(status_code=502, detail="Ollama returned an empty response.")
+    return text
 
 
 def call_gemini(

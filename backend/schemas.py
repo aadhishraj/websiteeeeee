@@ -3,6 +3,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from .config import MAX_DOCUMENT_TEXT_CHARACTERS
+
 
 class BrowserRequest(BaseModel):
     url: str
@@ -79,6 +81,41 @@ class ProductExtraction(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     products: list[ExtractedProduct] = Field(max_length=3)
+
+
+class DocumentSection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    heading: str = Field(min_length=1, max_length=120)
+    content: str = Field(max_length=8000)
+    evidence: list[str] = Field(max_length=5)
+
+
+class DocumentAIResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(min_length=1, max_length=200)
+    summary: str = Field(min_length=1, max_length=4000)
+    summary_evidence: list[str] = Field(min_length=1, max_length=5)
+    sections: list[DocumentSection] = Field(max_length=15)
+    missing_information: list[str] = Field(max_length=20)
+
+
+class DocumentGenerationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source_name: str = Field(min_length=1, max_length=255)
+    text: str = Field(min_length=1, max_length=MAX_DOCUMENT_TEXT_CHARACTERS)
+    mode: Literal["summarize", "report"]
+    report_type: Literal["work_experience", "project_report", "resume", "custom"]
+    instructions: str = Field(default="", max_length=2000)
+
+
+class DocumentExportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    format: Literal["pdf", "docx"]
+    report: DocumentAIResult
 
 
 class ConfirmationRequest(BaseModel):

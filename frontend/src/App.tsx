@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type WheelEvent } from 'react'
 import ChatPanel from './components/ChatPanel'
+import DocumentStudio from './components/DocumentStudio'
 import Navbar from './components/Navbar'
 import WebsitePreview from './components/WebsitePreview'
 import WorkflowPanel from './components/WorkflowPanel'
@@ -14,7 +15,12 @@ import type {
   WorkflowStep,
 } from './types'
 
+type AppPage = 'browser' | 'documents'
+
 function App() {
+  const [activePage, setActivePage] = useState<AppPage>(
+    () => window.location.pathname === '/documents' ? 'documents' : 'browser',
+  )
   const [url, setUrl] = useState('https://www.philips.co.in/')
   const [loadedUrl, setLoadedUrl] = useState(url)
   const [browserView, setBrowserView] = useState<BrowserView | null>(null)
@@ -33,6 +39,22 @@ function App() {
   const scrollTimer = useRef<number | null>(null)
   const queuedScroll = useRef({ x: 0, y: 0, deltaY: 0 })
   const chatEndRef = useRef<HTMLDivElement>(null)
+
+  const navigateTo = (page: AppPage) => {
+    const path = page === 'documents' ? '/documents' : '/'
+    if (window.location.pathname !== path) {
+      window.history.pushState({ intentFlowPage: page }, '', path)
+    }
+    setActivePage(page)
+  }
+
+  useEffect(() => {
+    const syncPageFromHistory = () => {
+      setActivePage(window.location.pathname === '/documents' ? 'documents' : 'browser')
+    }
+    window.addEventListener('popstate', syncPageFromHistory)
+    return () => window.removeEventListener('popstate', syncPageFromHistory)
+  }, [])
 
   const refreshActionHistory = useCallback(async () => {
     try {
@@ -335,48 +357,54 @@ function App() {
   return (
     <main className="flex h-dvh min-h-0 w-full flex-col overflow-hidden bg-[#090d1e] text-[#edf1ff]">
       <Navbar
+        activePage={activePage}
         url={url}
         approvedOrigins={approvedOrigins}
+        onPageChange={navigateTo}
         onUrlChange={setUrl}
         onLoadWebsite={() => void loadWebsite()}
         onRevokeOrigin={revokeOrigin}
       />
-      <section className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,0.85fr)_minmax(0,1.15fr)] lg:grid-cols-[54%_46%] lg:grid-rows-1">
-        <WebsitePreview
-          browserView={browserView}
-          isLoading={isLoading}
-          browserError={browserError}
-          loadedUrl={loadedUrl}
-          onBack={() => void runBrowserAction('back')}
-          onForward={() => void runBrowserAction('forward')}
-          onRefresh={() => void runBrowserAction('refresh')}
-          onPreviewClick={handlePreviewClick}
-          onPreviewWheel={handlePreviewWheel}
-        />
-        <div className="grid min-h-0 grid-rows-[minmax(0,1fr)_minmax(112px,34%)] lg:grid-rows-[66%_34%]">
-          <ChatPanel
-            messages={messages}
-            chatText={chatText}
-            aiStatus={aiStatus}
-            isChatLoading={isChatLoading}
-            confirmingId={confirmingId}
-            consentingId={consentingId}
-            chatEndRef={chatEndRef}
-            onChatTextChange={setChatText}
-            onSendMessage={sendMessage}
-            onConfirmPlan={confirmPlan}
-            onCancelPlan={cancelPlan}
-            onCookieChoice={chooseCookieConsent}
+      {activePage === 'documents' ? (
+        <DocumentStudio />
+      ) : (
+        <section className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,0.85fr)_minmax(0,1.15fr)] lg:grid-cols-[54%_46%] lg:grid-rows-1">
+          <WebsitePreview
+            browserView={browserView}
+            isLoading={isLoading}
+            browserError={browserError}
+            loadedUrl={loadedUrl}
+            onBack={() => void runBrowserAction('back')}
+            onForward={() => void runBrowserAction('forward')}
+            onRefresh={() => void runBrowserAction('refresh')}
+            onPreviewClick={handlePreviewClick}
+            onPreviewWheel={handlePreviewWheel}
           />
-          <WorkflowPanel
-            activityTab={activityTab}
-            workflowSteps={workflowSteps}
-            actionHistory={actionHistory}
-            isChatLoading={isChatLoading}
-            onActivityTabChange={setActivityTab}
-          />
-        </div>
-      </section>
+          <div className="grid min-h-0 grid-rows-[minmax(0,1fr)_minmax(112px,34%)] lg:grid-rows-[66%_34%]">
+            <ChatPanel
+              messages={messages}
+              chatText={chatText}
+              aiStatus={aiStatus}
+              isChatLoading={isChatLoading}
+              confirmingId={confirmingId}
+              consentingId={consentingId}
+              chatEndRef={chatEndRef}
+              onChatTextChange={setChatText}
+              onSendMessage={sendMessage}
+              onConfirmPlan={confirmPlan}
+              onCancelPlan={cancelPlan}
+              onCookieChoice={chooseCookieConsent}
+            />
+            <WorkflowPanel
+              activityTab={activityTab}
+              workflowSteps={workflowSteps}
+              actionHistory={actionHistory}
+              isChatLoading={isChatLoading}
+              onActivityTabChange={setActivityTab}
+            />
+          </div>
+        </section>
+      )}
     </main>
   )
 }

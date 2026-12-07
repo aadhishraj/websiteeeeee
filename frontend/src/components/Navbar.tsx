@@ -1,15 +1,26 @@
 import { useState } from 'react'
-import { Globe2, History, Settings, Shield, Sparkles } from 'lucide-react'
+import { ArrowLeft, FileText, Globe2, History, Settings, Shield, Sparkles } from 'lucide-react'
 
+type AppPage = 'browser' | 'documents'
 type NavbarProps = {
+  activePage: AppPage
   url: string
   approvedOrigins: string[]
+  onPageChange: (page: AppPage) => void
   onUrlChange: (value: string) => void
   onLoadWebsite: () => void
   onRevokeOrigin: (origin: string) => Promise<void>
 }
 
-function Navbar({ url, approvedOrigins, onUrlChange, onLoadWebsite, onRevokeOrigin }: NavbarProps) {
+function Navbar({
+  activePage,
+  url,
+  approvedOrigins,
+  onPageChange,
+  onUrlChange,
+  onLoadWebsite,
+  onRevokeOrigin,
+}: NavbarProps) {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsError, setSettingsError] = useState('')
 
@@ -25,27 +36,40 @@ function Navbar({ url, approvedOrigins, onUrlChange, onLoadWebsite, onRevokeOrig
         </div>
       </div>
 
-      <div className="order-3 flex w-full min-w-0 items-center gap-2 md:order-none md:w-[34%] md:max-w-[520px]">
-        <div className="flex h-[42px] min-w-0 flex-1 items-center gap-2 rounded-lg border border-[#30385a] bg-[#1b2240] px-3 sm:gap-3 sm:px-4">
-          <Globe2 size={17} className="text-[#aab4d7]" />
-          <input
-            value={url}
-            onChange={(event) => onUrlChange(event.target.value)}
-            onKeyDown={(event) => event.key === 'Enter' && onLoadWebsite()}
-            className="min-w-0 flex-1 border-0 bg-transparent text-[12px] text-[#dfe4f7] outline-none sm:text-[13px]"
-            aria-label="Website URL"
-          />
+      {activePage === 'browser' && (
+        <div className="order-3 flex w-full min-w-0 items-center gap-2 md:order-none md:w-[34%] md:max-w-[520px]">
+          <div className="flex h-[42px] min-w-0 flex-1 items-center gap-2 rounded-lg border border-[#30385a] bg-[#1b2240] px-3 sm:gap-3 sm:px-4">
+            <Globe2 size={17} className="text-[#aab4d7]" />
+            <input
+              value={url}
+              onChange={(event) => onUrlChange(event.target.value)}
+              onKeyDown={(event) => event.key === 'Enter' && onLoadWebsite()}
+              className="min-w-0 flex-1 border-0 bg-transparent text-[12px] text-[#dfe4f7] outline-none sm:text-[13px]"
+              aria-label="Website URL"
+            />
+          </div>
+          <button
+            onClick={onLoadWebsite}
+            className="h-[42px] shrink-0 whitespace-nowrap rounded-lg bg-gradient-to-r from-[#6049d8] to-[#3c74c9] px-3 text-[10px] font-bold shadow-[0_8px_30px_rgba(81,91,220,.22)] sm:px-4 sm:text-[12px] lg:px-5"
+          >
+            ▶ &nbsp; Load Website
+          </button>
         </div>
-        <button
-          onClick={onLoadWebsite}
-          className="h-[42px] shrink-0 whitespace-nowrap rounded-lg bg-gradient-to-r from-[#6049d8] to-[#3c74c9] px-3 text-[10px] font-bold shadow-[0_8px_30px_rgba(81,91,220,.22)] sm:px-4 sm:text-[12px] lg:px-5"
-        >
-          ▶ &nbsp; Load Website
-        </button>
-      </div>
+      )}
 
       <div className="flex flex-none justify-end md:flex-1">
         <div className="flex items-center gap-3 sm:gap-5 lg:gap-7">
+          <button
+            onClick={() => onPageChange(activePage === 'documents' ? 'browser' : 'documents')}
+            className="flex flex-col items-center gap-1 text-[#dce2f7]"
+            aria-label={activePage === 'documents' ? 'Return to browser' : 'Open Document Intelligence'}
+            title={activePage === 'documents' ? 'Return to browser' : 'Document Intelligence'}
+          >
+            {activePage === 'documents' ? <ArrowLeft size={19} /> : <FileText size={19} />}
+            <span className="hidden text-[11px] md:block">
+              {activePage === 'documents' ? 'Browser' : 'Documents'}
+            </span>
+          </button>
           <button className="flex flex-col items-center gap-1 text-[#dce2f7]" aria-label="History">
             <History size={19} /><span className="hidden text-[11px] md:block">History</span>
           </button>

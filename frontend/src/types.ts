@@ -1,5 +1,34 @@
 export type ActivityTab = 'Workflow' | 'Status' | 'History'
 
+export type DocumentPreviewData = {
+  name: string
+  format: 'PDF' | 'DOCX' | 'TXT'
+  text: string
+  characters: number
+  truncated: boolean
+  page_count: number | null
+}
+
+export type DocumentSection = {
+  heading: string
+  content: string
+  evidence: string[]
+}
+
+export type DocumentAIResult = {
+  title: string
+  summary: string
+  summary_evidence: string[]
+  sections: DocumentSection[]
+  missing_information: string[]
+}
+
+export type DocumentReportType =
+  | 'work_experience'
+  | 'project_report'
+  | 'resume'
+  | 'custom'
+
 export type AuditEvent = {
   created_at: string
   origin: string

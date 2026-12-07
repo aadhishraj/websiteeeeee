@@ -4,7 +4,7 @@ import time
 from contextlib import asynccontextmanager
 from urllib.parse import urlparse
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError, async_playwright
@@ -25,12 +25,19 @@ from .browser_engine import (
     collect_page_context,
     validate_public_url,
 )
+from .config import MAX_DOCUMENT_UPLOAD_BYTES
 from .database import (
     get_requested_demo_transaction_id,
     investigate_demo_payment,
     is_payment_failure_question,
     list_audit_events,
     record_audit_event,
+)
+from .document_engine import (
+    extract_document,
+    generate_document_content,
+    render_document_export,
+    report_download_filename,
 )
 from .permissions import (
     execute_steps,
@@ -49,6 +56,8 @@ from .schemas import (
     ChatTurn,
     CookieConsentRequest,
     ConfirmationRequest,
+    DocumentExportRequest,
+    DocumentGenerationRequest,
     PlannedAction,
     ProductExtraction,
     SitePermissionRequest,
@@ -231,6 +240,97 @@ async def confirm_ai_plan(request: ConfirmationRequest):
 @app.post("/ai/cookie-consent")
 async def choose_cookie_consent(request: CookieConsentRequest):
     return await resolve_cookie_consent(request.confirmation_id, request.choice)
+
+
+@app.post("/documents/preview")
+async def preview_document(file: UploadFile = File(...)):
+    try:
+        try:
+            content = await file.read(MAX_DOCUMENT_UPLOAD_BYTES + 1)
+        finally:
+            await file.close()
+        document = await asyncio.to_thread(
+            extract_document,
+            file.filename or "",
+            content,
+        )
+    except HTTPException:
+        record_audit_event(
+            event_type="document_intelligence",
+            action="preview",
+            category="documents",
+            outcome="failed",
+            origin="local",
+        )
+        raise
+    record_audit_event(
+        event_type="document_intelligence",
+        action="preview",
+        category="documents",
+        outcome="loaded",
+        origin="local",
+    )
+    return document
+
+
+@app.post("/documents/generate")
+async def generate_document(request: DocumentGenerationRequest):
+    try:
+        report = await asyncio.to_thread(generate_document_content, request)
+    except HTTPException:
+        record_audit_event(
+            event_type="document_intelligence",
+            action=request.mode,
+            category="documents",
+            outcome="failed",
+            origin="local",
+        )
+        raise
+    record_audit_event(
+        event_type="document_intelligence",
+        action=request.mode,
+        category="documents",
+        outcome="completed",
+        origin="local",
+    )
+    return {"report": report.model_dump()}
+
+
+@app.post("/documents/export")
+async def export_document(request: DocumentExportRequest):
+    try:
+        content = await asyncio.to_thread(
+            render_document_export,
+            request.report,
+            request.format,
+        )
+    except HTTPException:
+        record_audit_event(
+            event_type="document_intelligence",
+            action=f"export_{request.format}",
+            category="documents",
+            outcome="failed",
+            origin="local",
+        )
+        raise
+    filename = report_download_filename(request.report.title, request.format)
+    media_type = (
+        "application/pdf"
+        if request.format == "pdf"
+        else "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    )
+    record_audit_event(
+        event_type="document_intelligence",
+        action=f"export_{request.format}",
+        category="documents",
+        outcome="completed",
+        origin="local",
+    )
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @app.post("/ai/cancel")
