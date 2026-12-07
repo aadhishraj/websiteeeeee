@@ -102,7 +102,7 @@ function PdfPagePreview({ file }: { file: File }) {
 
         const rotation = (page.rotate + rotationOffset) % 360
         const baseViewport = page.getViewport({ scale: 1, rotation })
-        const scale = Math.min(1.5, Math.max(0.1, (containerWidth - 32) / baseViewport.width))
+        const scale = Math.min(1.5, Math.max(0.1, Math.max(100, containerWidth - 24) / baseViewport.width))
         const viewport = page.getViewport({ scale, rotation })
         const outputScale = window.devicePixelRatio || 1
         canvas.width = Math.floor(viewport.width * outputScale)
@@ -132,7 +132,7 @@ function PdfPagePreview({ file }: { file: File }) {
   return (
     <div
       ref={containerRef}
-      className="flex h-[58vh] min-h-[360px] flex-col bg-[#0c1222] lg:h-[68vh] lg:min-h-[480px]"
+      className="flex h-[48vh] min-h-[280px] flex-col bg-[#0c1222] sm:h-[58vh] sm:min-h-[360px] lg:h-[68vh] lg:min-h-[480px]"
     >
       <div className="flex h-10 shrink-0 items-center justify-between border-b border-[#27304d] bg-[#11172c] px-3">
         <button
@@ -172,7 +172,7 @@ function PdfPagePreview({ file }: { file: File }) {
           </button>
         </div>
       </div>
-      <div className="relative min-h-0 flex-1 overflow-auto p-3">
+      <div className="relative min-h-0 flex-1 overflow-auto p-2 sm:p-3">
         {(isLoading || isRendering) && (
           <div className="absolute inset-0 z-10 grid place-items-center bg-[#0c1222]/75 text-[10px] text-[#aeb8d5]">
             <span className="flex items-center gap-2">
@@ -357,8 +357,8 @@ function DocumentStudio() {
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2 rounded-full border border-[#293858] bg-[#121b31] px-3 py-2 text-[10px] text-[#aec7ed]">
-            <LockKeyhole size={13} className="text-[#70d2aa]" />
+          <div className="flex items-center gap-2 rounded-xl border border-[#293858] bg-[#121b31] px-3 py-2 text-[10px] text-[#aec7ed] sm:rounded-full">
+            <LockKeyhole size={13} className="shrink-0 text-[#70d2aa]" />
             <span>Files stay in memory; Gemini receives text only when you generate</span>
           </div>
         </header>
@@ -370,7 +370,7 @@ function DocumentStudio() {
           </div>
         )}
 
-        <div className="grid gap-4 lg:grid-cols-[minmax(220px,270px)_minmax(0,1fr)] xl:grid-cols-[245px_minmax(0,1fr)_360px]">
+        <div className="grid gap-4 md:grid-cols-[240px_minmax(0,1fr)] lg:grid-cols-[minmax(220px,270px)_minmax(0,1fr)] xl:grid-cols-[245px_minmax(0,1fr)_360px]">
           <aside className="space-y-4">
             <section className="rounded-2xl border border-[#252d4e] bg-[#11172c] p-4">
               <div className="mb-3 flex items-center gap-2 text-xs font-bold text-[#e2e8ff]">
@@ -482,15 +482,15 @@ function DocumentStudio() {
               </div>
             )}
 
-            <div className="min-h-[360px] overflow-hidden rounded-xl border border-[#27304d] bg-[#0c1222] lg:min-h-[480px]">
+            <div className="min-h-[280px] overflow-hidden rounded-xl border border-[#27304d] bg-[#0c1222] sm:min-h-[360px] lg:min-h-[480px]">
               {selectedFile && previewMode === 'document' && pdfUrl ? (
                 <PdfPagePreview key={pdfUrl} file={selectedFile} />
               ) : preview ? (
-                <pre className="scrollbar-thin h-[58vh] min-h-[360px] overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-[10px] leading-relaxed text-[#c6d0eb] sm:p-5 sm:text-[11px] lg:h-[68vh] lg:min-h-[480px]">
+                <pre className="scrollbar-thin h-[48vh] min-h-[280px] overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-[10px] leading-relaxed text-[#c6d0eb] sm:h-[58vh] sm:min-h-[360px] sm:p-5 sm:text-[11px] lg:h-[68vh] lg:min-h-[480px]">
                   {preview.text}
                 </pre>
               ) : (
-                <div className="grid min-h-[360px] place-items-center px-6 text-center lg:min-h-[480px]">
+                <div className="grid min-h-[280px] place-items-center px-6 text-center sm:min-h-[360px] lg:min-h-[480px]">
                   <div className="max-w-sm">
                     <div className="mx-auto mb-3 grid h-12 w-12 place-items-center rounded-2xl border border-[#343b5b] bg-[#171e36] text-[#8f9de0]">
                       <FileText size={22} />
@@ -507,7 +507,7 @@ function DocumentStudio() {
             </div>
           </section>
 
-          <aside className="space-y-4 lg:col-span-2 xl:col-span-1">
+          <aside className="space-y-4 md:col-span-2 md:grid md:grid-cols-2 md:items-start md:gap-4 md:space-y-0 xl:col-span-1 xl:block xl:space-y-4">
             <section className="rounded-2xl border border-[#252d4e] bg-[#11172c] p-4">
               <div className="flex items-center gap-2 text-xs font-bold text-[#e2e8ff]">
                 <Sparkles size={16} className="text-[#b8adff]" />

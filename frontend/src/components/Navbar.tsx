@@ -7,6 +7,7 @@ type NavbarProps = {
   url: string
   approvedOrigins: string[]
   onPageChange: (page: AppPage) => void
+  onOpenHistory: () => void
   onUrlChange: (value: string) => void
   onLoadWebsite: () => void
   onRevokeOrigin: (origin: string) => Promise<void>
@@ -17,6 +18,7 @@ function Navbar({
   url,
   approvedOrigins,
   onPageChange,
+  onOpenHistory,
   onUrlChange,
   onLoadWebsite,
   onRevokeOrigin,
@@ -25,43 +27,43 @@ function Navbar({
   const [settingsError, setSettingsError] = useState('')
 
   return (
-    <header className="flex shrink-0 flex-wrap items-center gap-y-3 border-b border-[#252d4e] bg-[#11162c] px-3 py-3 sm:px-4 md:gap-y-0 lg:h-[88px] lg:flex-nowrap lg:px-6 lg:py-0">
-      <div className="flex min-w-0 flex-1 items-center md:min-w-[220px] lg:min-w-[280px]">
-        <div className="mr-2 grid h-10 w-10 shrink-0 place-items-center sm:mr-3 sm:h-11 sm:w-11">
-          <Sparkles size={30} fill="#dbe5ff" className="text-[#8fafff]" />
+    <header className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-2.5 border-b border-[#252d4e] bg-[#11162c] px-3 py-2.5 sm:px-4 lg:h-[88px] lg:flex-nowrap lg:gap-x-4 lg:gap-y-0 lg:px-6 lg:py-0">
+      <div className="flex min-w-0 flex-1 items-center lg:min-w-[260px] lg:flex-none">
+        <div className="mr-2 grid h-9 w-9 shrink-0 place-items-center sm:mr-3 sm:h-11 sm:w-11">
+          <Sparkles size={28} fill="#dbe5ff" className="text-[#8fafff] sm:h-[30px] sm:w-[30px]" />
         </div>
         <div className="min-w-0">
-          <div className="truncate text-[18px] font-bold tracking-[.2px] sm:text-[20px]">IntentFlow AI</div>
-          <div className="truncate text-[10px] text-[#9ea7c7] sm:text-[12px]">Browse · Ask · Get It Done</div>
+          <div className="truncate text-[16px] font-bold tracking-[.2px] sm:text-[19px] lg:text-[20px]">IntentFlow AI</div>
+          <div className="truncate text-[10px] text-[#9ea7c7] sm:text-[11px] lg:text-[12px]">Browse · Ask · Get It Done</div>
         </div>
       </div>
 
       {activePage === 'browser' && (
-        <div className="order-3 flex w-full min-w-0 items-center gap-2 md:order-none md:w-[34%] md:max-w-[520px]">
-          <div className="flex h-[42px] min-w-0 flex-1 items-center gap-2 rounded-lg border border-[#30385a] bg-[#1b2240] px-3 sm:gap-3 sm:px-4">
-            <Globe2 size={17} className="text-[#aab4d7]" />
+        <div className="order-3 flex w-full min-w-0 items-center gap-2 lg:order-none lg:w-auto lg:max-w-[520px] lg:flex-1">
+          <div className="flex h-[40px] min-w-0 flex-1 items-center gap-2 rounded-lg border border-[#30385a] bg-[#1b2240] px-2.5 sm:h-[42px] sm:gap-3 sm:px-4">
+            <Globe2 size={16} className="shrink-0 text-[#aab4d7]" />
             <input
               value={url}
               onChange={(event) => onUrlChange(event.target.value)}
               onKeyDown={(event) => event.key === 'Enter' && onLoadWebsite()}
-              className="min-w-0 flex-1 border-0 bg-transparent text-[12px] text-[#dfe4f7] outline-none sm:text-[13px]"
+              className="min-w-0 flex-1 border-0 bg-transparent text-[13px] text-[#dfe4f7] outline-none sm:text-[13px]"
               aria-label="Website URL"
             />
           </div>
           <button
             onClick={onLoadWebsite}
-            className="h-[42px] shrink-0 whitespace-nowrap rounded-lg bg-gradient-to-r from-[#6049d8] to-[#3c74c9] px-3 text-[10px] font-bold shadow-[0_8px_30px_rgba(81,91,220,.22)] sm:px-4 sm:text-[12px] lg:px-5"
+            className="h-[40px] shrink-0 whitespace-nowrap rounded-lg bg-gradient-to-r from-[#6049d8] to-[#3c74c9] px-3 text-[11px] font-bold shadow-[0_8px_30px_rgba(81,91,220,.22)] sm:h-[42px] sm:px-4 sm:text-[12px] lg:px-5"
           >
-            ▶ &nbsp; Load Website
+            ▶ &nbsp; Load<span className="max-[380px]:hidden"> Website</span>
           </button>
         </div>
       )}
 
-      <div className="flex flex-none justify-end md:flex-1">
+      <div className="relative flex flex-none justify-end lg:flex-1">
         <div className="flex items-center gap-3 sm:gap-5 lg:gap-7">
           <button
             onClick={() => onPageChange(activePage === 'documents' ? 'browser' : 'documents')}
-            className="flex flex-col items-center gap-1 text-[#dce2f7]"
+            className="flex flex-col items-center gap-1 p-1 text-[#dce2f7]"
             aria-label={activePage === 'documents' ? 'Return to browser' : 'Open Document Intelligence'}
             title={activePage === 'documents' ? 'Return to browser' : 'Document Intelligence'}
           >
@@ -70,17 +72,22 @@ function Navbar({
               {activePage === 'documents' ? 'Browser' : 'Documents'}
             </span>
           </button>
-          <button className="flex flex-col items-center gap-1 text-[#dce2f7]" aria-label="History">
+          <button
+            onClick={onOpenHistory}
+            className="flex flex-col items-center gap-1 p-1 text-[#dce2f7]"
+            aria-label="History"
+            title="Action History"
+          >
             <History size={19} /><span className="hidden text-[11px] md:block">History</span>
           </button>
-          <div className="relative">
+          <div>
             <button
               onClick={() => setSettingsOpen((open) => !open)}
-              className="flex flex-col items-center gap-1 text-[#dce2f7]"
+              className="flex flex-col items-center gap-1 p-1 text-[#dce2f7]"
               aria-label="Settings"
               aria-expanded={settingsOpen}
             >
-            <Settings size={19} /><span className="hidden text-[11px] md:block">Settings</span>
+              <Settings size={19} /><span className="hidden text-[11px] md:block">Settings</span>
             </button>
             {settingsOpen && (
               <div className="absolute right-0 top-12 z-30 w-[min(310px,calc(100vw-24px))] rounded-lg border border-[#30385a] bg-[#141a32] p-4 shadow-xl">

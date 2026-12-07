@@ -16,11 +16,13 @@ import type {
 } from './types'
 
 type AppPage = 'browser' | 'documents'
+type MobilePaneTab = 'preview' | 'assistant' | 'workflow'
 
 function App() {
   const [activePage, setActivePage] = useState<AppPage>(
     () => window.location.pathname === '/documents' ? 'documents' : 'browser',
   )
+  const [mobileTab, setMobileTab] = useState<MobilePaneTab>('preview')
   const [url, setUrl] = useState('https://www.philips.co.in/')
   const [loadedUrl, setLoadedUrl] = useState(url)
   const [browserView, setBrowserView] = useState<BrowserView | null>(null)
@@ -118,9 +120,11 @@ function App() {
   const loadWebsite = async () => {
     if (!url.trim()) {
       setBrowserError('Enter a website URL.')
+      setMobileTab('preview')
       return
     }
 
+    setMobileTab('preview')
     setBrowserError('')
     setIsLoading(true)
     try {
@@ -354,6 +358,12 @@ function App() {
     }
   }
 
+  const openHistoryView = () => {
+    if (activePage !== 'browser') navigateTo('browser')
+    setActivityTab('History')
+    setMobileTab('workflow')
+  }
+
   return (
     <main className="flex h-dvh min-h-0 w-full flex-col overflow-hidden bg-[#090d1e] text-[#edf1ff]">
       <Navbar
@@ -361,6 +371,7 @@ function App() {
         url={url}
         approvedOrigins={approvedOrigins}
         onPageChange={navigateTo}
+        onOpenHistory={openHistoryView}
         onUrlChange={setUrl}
         onLoadWebsite={() => void loadWebsite()}
         onRevokeOrigin={revokeOrigin}
@@ -368,42 +379,80 @@ function App() {
       {activePage === 'documents' ? (
         <DocumentStudio />
       ) : (
-        <section className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,0.85fr)_minmax(0,1.15fr)] lg:grid-cols-[54%_46%] lg:grid-rows-1">
-          <WebsitePreview
-            browserView={browserView}
-            isLoading={isLoading}
-            browserError={browserError}
-            loadedUrl={loadedUrl}
-            onBack={() => void runBrowserAction('back')}
-            onForward={() => void runBrowserAction('forward')}
-            onRefresh={() => void runBrowserAction('refresh')}
-            onPreviewClick={handlePreviewClick}
-            onPreviewWheel={handlePreviewWheel}
-          />
-          <div className="grid min-h-0 grid-rows-[minmax(0,1fr)_minmax(112px,34%)] lg:grid-rows-[66%_34%]">
-            <ChatPanel
-              messages={messages}
-              chatText={chatText}
-              aiStatus={aiStatus}
-              isChatLoading={isChatLoading}
-              confirmingId={confirmingId}
-              consentingId={consentingId}
-              chatEndRef={chatEndRef}
-              onChatTextChange={setChatText}
-              onSendMessage={sendMessage}
-              onConfirmPlan={confirmPlan}
-              onCancelPlan={cancelPlan}
-              onCookieChoice={chooseCookieConsent}
+        <>
+          <nav
+            aria-label="Mobile workspace view"
+            className="flex shrink-0 border-b border-[#252d4e] bg-[#0e1326] px-2 md:hidden"
+          >
+            {([
+              { id: 'preview', label: 'Preview' },
+              { id: 'assistant', label: 'AI Assistant' },
+              { id: 'workflow', label: 'Activity' },
+            ] as const).map((tab) => {
+              const active = mobileTab === tab.id
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setMobileTab(tab.id)}
+                  className={`relative flex flex-1 items-center justify-center gap-1.5 py-2.5 text-[11px] font-bold transition ${active ? 'text-[#c9d4ff]' : 'text-[#7b87a8]'}`}
+                >
+                  <span>{tab.label}</span>
+                  {tab.id === 'assistant' && messages.length > 0 && (
+                    <span className="rounded-full bg-[#2b345b] px-1.5 py-0.5 text-[9px] text-[#b9c6ff]">
+                      {messages.length}
+                    </span>
+                  )}
+                  {tab.id === 'workflow' && isChatLoading && (
+                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#53d5a1]" />
+                  )}
+                  {active && <span className="absolute bottom-0 left-1/2 h-[2px] w-12 -translate-x-1/2 bg-[#7865e8]" />}
+                </button>
+              )
+            })}
+          </nav>
+          <section className="flex min-h-0 flex-1 flex-col md:grid md:grid-rows-[minmax(280px,50%)_minmax(0,1fr)] lg:grid-cols-[54%_46%] lg:grid-rows-1">
+            <WebsitePreview
+              className={`${mobileTab === 'preview' ? 'flex flex-1' : 'hidden md:flex'} min-h-0`}
+              browserView={browserView}
+              isLoading={isLoading}
+              browserError={browserError}
+              loadedUrl={loadedUrl}
+              onBack={() => void runBrowserAction('back')}
+              onForward={() => void runBrowserAction('forward')}
+              onRefresh={() => void runBrowserAction('refresh')}
+              onPreviewClick={handlePreviewClick}
+              onPreviewWheel={handlePreviewWheel}
             />
-            <WorkflowPanel
-              activityTab={activityTab}
-              workflowSteps={workflowSteps}
-              actionHistory={actionHistory}
-              isChatLoading={isChatLoading}
-              onActivityTabChange={setActivityTab}
-            />
-          </div>
-        </section>
+            <div
+              className={`${mobileTab === 'preview' ? 'hidden md:grid' : 'flex flex-1 md:grid'} min-h-0 flex-col md:grid-cols-[1.35fr_0.65fr] md:grid-rows-1 lg:grid-cols-1 lg:grid-rows-[minmax(0,1fr)_minmax(160px,34%)]`}
+            >
+              <ChatPanel
+                className={`${mobileTab === 'assistant' ? 'flex flex-1' : 'hidden md:flex'} min-h-0`}
+                messages={messages}
+                chatText={chatText}
+                aiStatus={aiStatus}
+                isChatLoading={isChatLoading}
+                confirmingId={confirmingId}
+                consentingId={consentingId}
+                chatEndRef={chatEndRef}
+                onChatTextChange={setChatText}
+                onSendMessage={sendMessage}
+                onConfirmPlan={confirmPlan}
+                onCancelPlan={cancelPlan}
+                onCookieChoice={chooseCookieConsent}
+              />
+              <WorkflowPanel
+                className={`${mobileTab === 'workflow' ? 'flex flex-1' : 'hidden md:flex'} min-h-0`}
+                activityTab={activityTab}
+                workflowSteps={workflowSteps}
+                actionHistory={actionHistory}
+                isChatLoading={isChatLoading}
+                onActivityTabChange={setActivityTab}
+              />
+            </div>
+          </section>
+        </>
       )}
     </main>
   )

@@ -11,6 +11,7 @@ import type { RefObject } from 'react'
 import type { ChatMessage, CookieConsentChoice } from '../types'
 
 type ChatPanelProps = {
+  className?: string
   messages: ChatMessage[]
   chatText: string
   aiStatus: string
@@ -30,6 +31,7 @@ type ChatPanelProps = {
 }
 
 function ChatPanel({
+  className = '',
   messages,
   chatText,
   aiStatus,
@@ -44,17 +46,17 @@ function ChatPanel({
   onCookieChoice,
 }: ChatPanelProps) {
   return (
-    <div className="flex min-h-0 flex-col border-b border-[#242c49]">
-      <div className="flex h-[56px] shrink-0 items-center justify-between px-5">
+    <div className={`min-h-0 flex-col border-b border-[#242c49] md:border-r md:border-b-0 lg:border-r-0 lg:border-b ${className || 'flex'}`}>
+      <div className="flex h-[48px] shrink-0 items-center justify-between px-3 sm:h-[56px] sm:px-5">
         <div className="flex items-center gap-2 text-[13px] font-bold">
-          <Sparkles size={20} fill="#edf1ff" /> AI Assistant
+          <Sparkles size={19} fill="#edf1ff" /> AI Assistant
         </div>
         <div className={`flex items-center gap-2 rounded-md px-2 py-1 text-[11px] font-semibold ${aiStatus === 'Online' ? 'bg-[#142a2b] text-[#53d5a1]' : 'bg-[#302b22] text-[#e2bd72]'}`}>
           <span className={`h-2 w-2 rounded-full ${aiStatus === 'Online' ? 'bg-[#4edc9b]' : 'bg-[#d6a94f]'}`} /> {aiStatus}
         </div>
       </div>
 
-      <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto px-5 pb-3">
+      <div className="scrollbar-thin @container min-h-0 flex-1 overflow-y-auto px-3 pb-3 sm:px-5">
         {messages.length === 0 && (
           <div className="flex h-full flex-col items-center justify-center px-2 text-center">
             <Sparkles size={25} className="mb-3 text-[#8998e5]" />
@@ -89,13 +91,13 @@ function ChatPanel({
                 <Sparkles size={17} fill="#dfe5ff" />
               </div>
             )}
-            <div className={`max-w-[84%] ${message.role === 'user' ? '' : 'min-w-0 flex-1'}`}>
+            <div className={message.role === 'user' ? 'max-w-[90%] sm:max-w-[84%]' : 'min-w-0 flex-1'}>
               <div className={`mb-1 flex items-center gap-2 text-[10px] text-[#7783a5] ${message.role === 'user' ? 'justify-end' : ''}`}>
                 {message.role === 'user'
                   ? <>You <span className="grid h-7 w-7 place-items-center rounded-full bg-[#a3c4ff]"><UserRound size={15} /></span></>
                   : 'IntentFlow AI'}
               </div>
-              <div className={`whitespace-pre-wrap rounded-xl px-4 py-3 text-[12px] leading-relaxed ${message.role === 'user' ? 'rounded-tr-sm bg-[#252e50]' : message.isError ? 'border border-[#854c5a] bg-[#38202c] text-[#ffc3c3]' : 'rounded-tl-sm bg-[#171e36] text-[#dce3f7]'}`}>
+              <div className={`whitespace-pre-wrap break-words rounded-xl px-3.5 py-2.5 text-[12px] leading-relaxed sm:px-4 sm:py-3 ${message.role === 'user' ? 'rounded-tr-sm bg-[#252e50]' : message.isError ? 'border border-[#854c5a] bg-[#38202c] text-[#ffc3c3]' : 'rounded-tl-sm bg-[#171e36] text-[#dce3f7]'}`}>
                 {message.text}
               </div>
 
@@ -128,7 +130,7 @@ function ChatPanel({
                   {message.requiresConfirmation && message.confirmationId && (
                     <div className="mt-3 border-t border-[#2c3555] pt-3">
                       <p className="mb-2 text-[10px] text-[#e3c783]">Please confirm before these steps run.</p>
-                      <div className="flex gap-2">
+                      <div className="flex flex-wrap gap-2">
                         <button
                           onClick={() => void onConfirmPlan(message.confirmationId!, message.id)}
                           disabled={confirmingId === message.confirmationId}
@@ -196,7 +198,7 @@ function ChatPanel({
                     <div className="text-[10px] font-bold uppercase tracking-wide text-[#9aa7cf]">Product comparison</div>
                     <span className="text-[9px] text-[#7e89aa]">Page-sourced facts</span>
                   </div>
-                  <div className="grid gap-2 sm:grid-cols-3">
+                  <div className="grid grid-cols-1 gap-2 @[460px]:grid-cols-3">
                     {message.comparison.products.map((product) => (
                       <div key={product.name} className="min-w-0 rounded-md border border-[#252d4d] bg-[#171d33] p-2.5">
                         <div className="line-clamp-2 text-[10px] font-bold text-[#e6ebff]">{product.name}</div>
@@ -252,7 +254,7 @@ function ChatPanel({
                         <button
                           key={transaction.transaction_id}
                           onClick={() => void onSendMessage(`Why did payment ${transaction.transaction_id} fail?`)}
-                          className="flex w-full items-center justify-between rounded-md border border-[#252d4d] bg-[#171d33] px-3 py-2 text-left text-[10px] text-[#dce3f7] hover:border-[#7865e8]"
+                          className="flex w-full flex-wrap items-center justify-between gap-1.5 rounded-md border border-[#252d4d] bg-[#171d33] px-3 py-2 text-left text-[10px] text-[#dce3f7] hover:border-[#7865e8]"
                         >
                           <span>{transaction.transaction_id}</span>
                           <span>{transaction.amount} {transaction.currency} · {transaction.status}</span>
@@ -275,13 +277,13 @@ function ChatPanel({
         <div ref={chatEndRef} />
       </div>
 
-      <div className="flex h-[60px] shrink-0 items-center gap-2 px-3 sm:h-[64px] sm:px-5">
+      <div className="flex h-[58px] shrink-0 items-center gap-2 px-3 sm:h-[64px] sm:px-5">
         <button className="grid h-9 w-8 shrink-0 place-items-center text-[#8995b6] sm:w-9" aria-label="Attach file"><Paperclip size={17} /></button>
         <input
           value={chatText}
           onChange={(event) => onChatTextChange(event.target.value)}
           onKeyDown={(event) => event.key === 'Enter' && void onSendMessage()}
-          className="h-[42px] min-w-0 flex-1 rounded-lg border border-[#2c3555] bg-[#171d35] px-3 text-[12px] text-[#dde4f7] outline-none placeholder:text-[#697496] sm:px-4"
+          className="h-[40px] min-w-0 flex-1 rounded-lg border border-[#2c3555] bg-[#171d35] px-3 text-[13px] text-[#dde4f7] outline-none placeholder:text-[#697496] sm:h-[42px] sm:px-4 sm:text-[12px]"
           placeholder={aiStatus === 'API key needed' ? 'Configure GEMINI_API_KEY to chat...' : 'Ask anything about this website...'}
           disabled={isChatLoading}
         />
